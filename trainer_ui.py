@@ -1,4 +1,4 @@
-"""Northgard: Definitive Edition — Clean Single-Window F1-F12 Trainer."""
+"""Northgard: Definitive Edition — Polished Single-Window F1-F12 Trainer."""
 
 import os
 import threading
@@ -14,13 +14,15 @@ from win32_mem import is_key_just_pressed
 # Virtual Key codes F1..F12
 VK_KEYS = [0x70 + i for i in range(12)]  # F1=0x70 .. F12=0x7B
 
-# Dark theme palette
-BG_DARK = "#0f141c"
-BG_CARD = "#18202c"
-BG_ROW = "#1e2736"
-BG_INPUT = "#263142"
+# Dark Norse-inspired palette
+BG_DARK = "#0b1017"
+BG_CARD = "#131b26"
+BG_ROW = "#192332"
+BG_ROW_HOVER = "#202d40"
+BG_INPUT = "#243247"
+BORDER = "#2a3950"
 FG_TEXT = "#e2e8f0"
-FG_MUTED = "#94a3b8"
+FG_MUTED = "#8fa3bf"
 ACCENT = "#38bdf8"
 GREEN = "#10b981"
 AMBER = "#f59e0b"
@@ -30,9 +32,9 @@ RED = "#ef4444"
 class NorthgardTrainerApp:
     def __init__(self, root: tk.Tk):
         self.root = root
-        self.root.title("Northgard: Definitive Edition — F1-F12 Trainer")
-        self.root.geometry("580x670")
-        self.root.resizable(False, False)
+        self.root.title("Northgard: Definitive Edition — F1–F12 Trainer")
+        self.root.geometry("640x750")
+        self.root.minsize(620, 720)
         self.root.configure(bg=BG_DARK)
 
         self.base_dir = os.path.dirname(os.path.abspath(__file__))
@@ -48,7 +50,6 @@ class NorthgardTrainerApp:
         self.bridge = NorthgardBridge(self.meta)
         self.running = True
 
-        # Toggle states
         self.states = {
             "god": False,
             "freeze_res": False,
@@ -62,6 +63,8 @@ class NorthgardTrainerApp:
         }
         self.frozen_targets: dict[str, float] = {}
         self.status_pills: dict[str, tk.Label] = {}
+        self.action_pills: dict[int, tk.Label] = {}
+        self.stat_vals: dict[str, tk.Label] = {}
         self.game_speed: float = 1.0
 
         # Unique (low_hz, high_hz) pitch per F-key
@@ -85,20 +88,36 @@ class NorthgardTrainerApp:
         threading.Thread(target=self._background_loop, daemon=True).start()
 
     def _build_ui(self):
-        # Header
-        hdr = tk.Frame(self.root, bg=BG_CARD, padx=14, pady=10)
-        hdr.pack(fill="x", padx=12, pady=(12, 6))
+        # Header card
+        hdr = tk.Frame(
+            self.root,
+            bg=BG_CARD,
+            padx=16,
+            pady=12,
+            highlightbackground=BORDER,
+            highlightthickness=1,
+        )
+        hdr.pack(fill="x", padx=14, pady=(12, 8))
 
         left = tk.Frame(hdr, bg=BG_CARD)
         left.pack(side="left", fill="x", expand=True)
 
+        title_row = tk.Frame(left, bg=BG_CARD)
+        title_row.pack(anchor="w")
         tk.Label(
-            left,
+            title_row,
             text="NORTHGARD: DEFINITIVE EDITION",
-            font=("Segoe UI", 12, "bold"),
+            font=("Segoe UI", 13, "bold"),
             fg=ACCENT,
             bg=BG_CARD,
-        ).pack(anchor="w")
+        ).pack(side="left")
+        tk.Label(
+            title_row,
+            text="  F1–F12",
+            font=("Consolas", 9, "bold"),
+            fg=FG_MUTED,
+            bg=BG_CARD,
+        ).pack(side="left", pady=(3, 0))
 
         self.conn_lbl = tk.Label(
             left,
@@ -107,11 +126,11 @@ class NorthgardTrainerApp:
             fg=AMBER,
             bg=BG_CARD,
         )
-        self.conn_lbl.pack(anchor="w", pady=(2, 0))
+        self.conn_lbl.pack(anchor="w", pady=(3, 1))
 
         self.player_lbl = tk.Label(
             left,
-            text="Clan: —  |  Player: —",
+            text="Clan: —   •   Player: —",
             font=("Segoe UI", 9),
             fg=FG_MUTED,
             bg=BG_CARD,
@@ -120,66 +139,112 @@ class NorthgardTrainerApp:
 
         tk.Button(
             hdr,
-            text="Attach",
+            text="Re-Attach",
             command=self._manual_attach,
             bg=ACCENT,
-            fg="#0b1120",
+            fg="#08101a",
+            activebackground="#7dd3fc",
             font=("Segoe UI", 9, "bold"),
             relief="flat",
-            padx=12,
-            pady=4,
+            padx=14,
+            pady=6,
             cursor="hand2",
-        ).pack(side="right")
+        ).pack(side="right", padx=(8, 0))
 
-        # Live stats bar + Game Speed (- / +)
-        bar = tk.Frame(self.root, bg=BG_CARD, padx=12, pady=6)
-        bar.pack(fill="x", padx=12, pady=(0, 6))
-        self.live_lbl = tk.Label(
-            bar,
-            text="Food: —  |  Wood: —  |  Kröwns: —  |  Pop: —/—  |  Happy: —",
-            font=("Consolas", 9),
-            fg=GREEN,
+        # Live stats dashboard (2 clean rows, zero clipping)
+        dash = tk.Frame(
+            self.root,
             bg=BG_CARD,
+            padx=12,
+            pady=10,
+            highlightbackground=BORDER,
+            highlightthickness=1,
         )
-        self.live_lbl.pack(side="left")
+        dash.pack(fill="x", padx=14, pady=(0, 8))
 
-        spd_box = tk.Frame(bar, bg=BG_CARD)
-        spd_box.pack(side="right")
+        top_tiles = tk.Frame(dash, bg=BG_CARD)
+        top_tiles.pack(fill="x")
+
+        for key, label, color in (
+            ("food", "FOOD", GREEN),
+            ("wood", "WOOD", GREEN),
+            ("money", "KRÖWNS", AMBER),
+            ("pop", "POP", ACCENT),
+            ("happy", "HAPPY", GREEN),
+        ):
+            tile = tk.Frame(top_tiles, bg=BG_ROW, padx=10, pady=5)
+            tile.pack(side="left", fill="x", expand=True, padx=(0, 6))
+            tk.Label(
+                tile, text=label, font=("Segoe UI", 7, "bold"), fg=FG_MUTED, bg=BG_ROW
+            ).pack(anchor="w")
+            lbl = tk.Label(
+                tile, text="—", font=("Consolas", 10, "bold"), fg=color, bg=BG_ROW
+            )
+            lbl.pack(anchor="w")
+            self.stat_vals[key] = lbl
+
+        # Game Speed tile (always visible, never clipped)
+        spd_tile = tk.Frame(top_tiles, bg=BG_ROW, padx=10, pady=5)
+        spd_tile.pack(side="right")
+        tk.Label(
+            spd_tile, text="GAME SPEED", font=("Segoe UI", 7, "bold"), fg=FG_MUTED, bg=BG_ROW
+        ).pack(anchor="center")
+        spd_ctrl = tk.Frame(spd_tile, bg=BG_ROW)
+        spd_ctrl.pack()
         tk.Button(
-            spd_box,
+            spd_ctrl,
             text="−",
             command=lambda: self._change_game_speed(-0.5),
             bg=BG_INPUT,
             fg=FG_TEXT,
+            activebackground=BORDER,
             font=("Segoe UI", 9, "bold"),
             relief="flat",
             width=3,
             cursor="hand2",
         ).pack(side="left")
         self.speed_lbl = tk.Label(
-            spd_box,
+            spd_ctrl,
             text="1.0x",
             width=5,
-            font=("Consolas", 9, "bold"),
+            font=("Consolas", 10, "bold"),
             fg=ACCENT,
-            bg=BG_CARD,
+            bg=BG_ROW,
         )
-        self.speed_lbl.pack(side="left", padx=2)
+        self.speed_lbl.pack(side="left", padx=3)
         tk.Button(
-            spd_box,
+            spd_ctrl,
             text="+",
             command=lambda: self._change_game_speed(0.5),
             bg=BG_INPUT,
             fg=ACCENT,
+            activebackground=BORDER,
             font=("Segoe UI", 9, "bold"),
             relief="flat",
             width=3,
             cursor="hand2",
         ).pack(side="left")
 
-        # F1-F12 list
-        panel = tk.Frame(self.root, bg=BG_CARD, padx=10, pady=8)
-        panel.pack(fill="both", expand=True, padx=12, pady=(0, 6))
+        # Secondary resources strip
+        self.extra_lbl = tk.Label(
+            dash,
+            text="Stone: —   |   Iron: —   |   Lore: —   |   Fame: —",
+            font=("Consolas", 8),
+            fg=FG_MUTED,
+            bg=BG_CARD,
+        )
+        self.extra_lbl.pack(anchor="w", pady=(7, 0))
+
+        # F1-F12 Hotkeys card
+        panel = tk.Frame(
+            self.root,
+            bg=BG_CARD,
+            padx=10,
+            pady=8,
+            highlightbackground=BORDER,
+            highlightthickness=1,
+        )
+        panel.pack(fill="both", expand=True, padx=14, pady=(0, 8))
 
         rows = [
             ("F1", "God Mode (Units Invincible + Auto-Cure)", "god", True),
@@ -187,20 +252,27 @@ class NorthgardTrainerApp:
             ("F3", "Add +1000 Stone, Iron, Lore & Fame", "add_special", False),
             ("F4", "Freeze All Resources", "freeze_res", True),
             ("F5", "Zero Resource Consumption (No Upkeep)", "zero_cons", True),
-            ("F6", "Instant Build & Construction", "instant_build", True),
-            ("F7", "Instant Villager Recruitment", "instant_recruit", True),
-            ("F8", "Max / Freeze Happiness (+50)", "max_happy", True),
-            ("F9", "Max Population Cap (100)", "max_pop", True),
+            ("F6", "Instant Build & Construction (Player Only)", "instant_build", True),
+            ("F7", "Instant Villager Recruitment (Player Only)", "instant_recruit", True),
+            ("F8", "Max / Freeze Happiness +50 (Player Only)", "max_happy", True),
+            ("F9", "Max Population Cap 100 (Player Only)", "max_pop", True),
             ("F10", "+5 Free Lore Techs & +1 Free Warchief", "add_tech", False),
             ("F11", "No Winter & Disable Events/Attacks", "no_winter", True),
             ("F12", "Fast Speed (2.5x Game & Unit Speed)", "fast_speed", True),
         ]
 
         for idx, (fkey, desc, action_id, is_toggle) in enumerate(rows):
-            r = tk.Frame(panel, bg=BG_ROW, padx=8, pady=5)
+            r = tk.Frame(
+                panel,
+                bg=BG_ROW,
+                padx=10,
+                pady=5,
+                highlightbackground=BORDER,
+                highlightthickness=1,
+            )
             r.pack(fill="x", pady=2)
 
-            tk.Label(
+            key_lbl = tk.Label(
                 r,
                 text=fkey,
                 width=4,
@@ -208,42 +280,59 @@ class NorthgardTrainerApp:
                 fg=ACCENT,
                 bg=BG_INPUT,
                 pady=2,
-            ).pack(side="left", padx=(0, 10))
+            )
+            key_lbl.pack(side="left", padx=(0, 12))
 
-            tk.Label(
+            desc_lbl = tk.Label(
                 r,
                 text=desc,
                 font=("Segoe UI", 9),
                 fg=FG_TEXT,
                 bg=BG_ROW,
                 anchor="w",
-            ).pack(side="left", fill="x", expand=True)
+            )
+            desc_lbl.pack(side="left", fill="x", expand=True)
 
             pill_text = "OFF" if is_toggle else "RUN"
-            pill_fg = FG_MUTED if is_toggle else "#0b1120"
+            pill_fg = FG_MUTED if is_toggle else "#08101a"
             pill_bg = BG_INPUT if is_toggle else ACCENT
             pill = tk.Label(
                 r,
                 text=pill_text,
-                width=6,
+                width=7,
                 font=("Segoe UI", 8, "bold"),
                 fg=pill_fg,
                 bg=pill_bg,
-                pady=2,
+                pady=3,
                 cursor="hand2",
             )
             pill.pack(side="right")
-            pill.bind("<Button-1>", lambda _e, i=idx: self._trigger_key(i))
+
+            # Hover & click support
+            for w in (r, key_lbl, desc_lbl, pill):
+                w.bind("<Button-1>", lambda _e, i=idx: self._trigger_key(i))
+            r.bind("<Enter>", lambda _e, frame=r, dl=desc_lbl: self._hover_row(frame, dl, True))
+            r.bind("<Leave>", lambda _e, frame=r, dl=desc_lbl: self._hover_row(frame, dl, False))
+
             if is_toggle:
                 self.status_pills[action_id] = pill
+            else:
+                self.action_pills[idx] = pill
 
         # Footer
-        ftr = tk.Frame(self.root, bg=BG_CARD, padx=12, pady=8)
-        ftr.pack(fill="x", padx=12, pady=(0, 12))
+        ftr = tk.Frame(
+            self.root,
+            bg=BG_CARD,
+            padx=14,
+            pady=8,
+            highlightbackground=BORDER,
+            highlightthickness=1,
+        )
+        ftr.pack(fill="x", padx=14, pady=(0, 12))
 
         tk.Label(
             ftr,
-            text="Press F1–F12 in-game or click badges. Patches restore on exit.",
+            text="Press F1–F12 in-game or click any row. All JIT patches restore automatically on exit.",
             font=("Segoe UI", 8),
             fg=FG_MUTED,
             bg=BG_CARD,
@@ -255,12 +344,18 @@ class NorthgardTrainerApp:
             command=self._reset_all,
             bg=RED,
             fg="white",
+            activebackground="#f87171",
             font=("Segoe UI", 8, "bold"),
             relief="flat",
-            padx=10,
-            pady=3,
+            padx=12,
+            pady=4,
             cursor="hand2",
         ).pack(side="right")
+
+    def _hover_row(self, frame: tk.Frame, desc_lbl: tk.Label, entering: bool):
+        bg = BG_ROW_HOVER if entering else BG_ROW
+        frame.config(bg=bg)
+        desc_lbl.config(bg=bg)
 
     # ------------------------------------------------------------------
     # Audio notifications
@@ -286,6 +381,10 @@ class NorthgardTrainerApp:
         lo, hi = self.tones[idx]
         mid = (lo + hi) // 2
         self._play_tones([(lo, 60), (mid, 60), (hi, 110)])
+        pill = self.action_pills.get(idx)
+        if pill:
+            pill.config(bg=GREEN, text="DONE")
+            self.root.after(450, lambda p=pill: p.config(bg=ACCENT, text="RUN"))
 
     # ------------------------------------------------------------------
     # Key / Action handlers
@@ -295,7 +394,7 @@ class NorthgardTrainerApp:
         if not pill:
             return
         if enabled:
-            pill.config(text="ON", fg="#0b1120", bg=GREEN)
+            pill.config(text="ON", fg="#08101a", bg=GREEN)
         else:
             pill.config(text="OFF", fg=FG_MUTED, bg=BG_INPUT)
 
@@ -421,6 +520,8 @@ class NorthgardTrainerApp:
             self.bridge.set_no_events_attacks(False)
             self.bridge.set_game_speed(1.0)
             self.bridge.write_scalar_res("coefCons", 1.0)
+        self.game_speed = 1.0
+        self.speed_lbl.config(text="1.0x")
         self._play_tones([(659, 70), (440, 120)])
 
     # ------------------------------------------------------------------
@@ -467,8 +568,10 @@ class NorthgardTrainerApp:
         if not self.running:
             return
         self.conn_lbl.config(text="● WAITING FOR NORTHGARD.EXE...", fg=AMBER)
-        self.player_lbl.config(text="Clan: —  |  Player: —")
-        self.live_lbl.config(text="Food: —  |  Wood: —  |  Kröwns: —  |  Pop: —/—  |  Happy: —")
+        self.player_lbl.config(text="Clan: —   •   Player: —")
+        for lbl in self.stat_vals.values():
+            lbl.config(text="—")
+        self.extra_lbl.config(text="Stone: —   |   Iron: —   |   Lore: —   |   Fame: —")
 
     def _update_connected_ui(self, res: dict | None, pinfo: dict):
         if not self.running:
@@ -477,16 +580,23 @@ class NorthgardTrainerApp:
         self.conn_lbl.config(text=f"● ATTACHED (PID {pid})", fg=GREEN)
         if pinfo:
             self.player_lbl.config(
-                text=f"Clan: {pinfo.get('clan', '—')}  |  Player: {pinfo.get('name', '—')}"
+                text=f"Clan: {pinfo.get('clan', '—')}   •   Player: {pinfo.get('name', '—')}"
             )
         if res:
-            self.live_lbl.config(
-                text=(
-                    f"Food: {res['food']:.0f} | Wood: {res['wood']:.0f} | "
-                    f"Kröwns: {res['money']:.0f} | Pop: {res['population']}/{res['max_pop']} | "
-                    f"Happy: {res['happiness']:+.0f}"
-                )
-            )
+            self.stat_vals["food"].config(text=f"{res['food']:.0f}")
+            self.stat_vals["wood"].config(text=f"{res['wood']:.0f}")
+            self.stat_vals["money"].config(text=f"{res['money']:.0f}")
+            self.stat_vals["pop"].config(text=f"{res['population']}/{res['max_pop']}")
+            self.stat_vals["happy"].config(text=f"{res['happiness']:+.0f}")
+
+            mres = res.get("map_resources", {})
+            lower_map = {mk.lower(): mv[1] for mk, mv in mres.items()}
+            parts = []
+            for name in ("Stone", "Iron", "Lore", "Fame"):
+                v = lower_map.get(name.lower())
+                parts.append(f"{name}: {v:.0f}" if v is not None else f"{name}: —")
+            self.extra_lbl.config(text="   |   ".join(parts))
+
             cur_spd = res.get("game_speed", self.game_speed)
             self.game_speed = cur_spd
             self.speed_lbl.config(text=f"{cur_spd:.1f}x")
