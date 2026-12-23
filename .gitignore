@@ -1,0 +1,4 @@
+git-info.txt
+__pycache__/
+*.pyc
+hl_cache.json
